@@ -44,3 +44,6 @@ the giant gar of Lake Okeechobee.
 
 The save file is `settings/floridarangers.lua` in your KOReader folder.
 Delete it to start completely fresh.
+
+## Licence
+AGPL-3.0, like KOReader: see [LICENSE](LICENSE).
