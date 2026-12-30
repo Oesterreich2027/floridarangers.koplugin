@@ -269,6 +269,61 @@ function A.place_icon(g, x, y, s, visited)
     g:rect(bx + bw + th, y + s * 0.02, s * 0.16, s * 0.1, 1)
 end
 
+-- one tiny ranger (i = 1 Vega, 2 Pike, 3 Hale, 4 Bell)
+local function tiny_person(g, i, x, y, w, h, lv)
+    local cx = x + w / 2
+    g:circle(cx, y + h * 0.13, math.max(1, w * 0.27), lv)
+    local bx0, bx1 = 0.22, 0.78
+    if i == 2 then bx0, bx1 = 0.1, 0.9 end
+    local bottom = (i == 1) and 0.74 or 0.64
+    g:rect(x + w * bx0, y + h * 0.26, w * (bx1 - bx0), h * (bottom - 0.26), lv)
+    g:rect(x + w * (bx0 - 0.16), y + h * 0.28, w * 0.17, h * 0.3, lv)
+    g:rect(x + w * (bx1 - 0.01), y + h * 0.28, w * 0.17, h * 0.3, lv)
+    g:rect(x + w * 0.24, y + h * 0.6, w * 0.2, h * 0.4, lv)
+    g:rect(x + w * 0.56, y + h * 0.6, w * 0.2, h * 0.4, lv)
+    if i == 1 then
+        -- cap with peak
+        g:rect(x + w * 0.1, y + h * 0.04, w * 0.62, h * 0.06, lv)
+    elseif i == 2 then
+        -- wrench over the shoulder
+        for k = 0, 4 do
+            g:rect(x + w * (0.95 - k * 0.15), y + h * (0.3 - k * 0.07), math.max(1, w * 0.16), math.max(1, w * 0.16), lv)
+        end
+    elseif i == 3 then
+        -- white medic cross
+        local c = math.max(1, floor(w * 0.12))
+        g:rect(cx - c / 2, y + h * 0.31, c, h * 0.2, 0)
+        g:rect(cx - w * 0.2, y + h * 0.39, w * 0.4, c, 0)
+    elseif i == 4 then
+        -- bush hat and rifle on the back
+        g:rect(x - w * 0.08, y + h * 0.06, w * 1.16, h * 0.05, lv)
+        for k = 0, 5 do
+            g:rect(x + w * (-0.15 + k * 0.2), y + h * (0.62 - k * 0.09), math.max(1, w * 0.12), math.max(1, w * 0.12), lv)
+        end
+    end
+end
+
+-- the team marker on the map: four tiny rangers (downed ones in grey)
+function A.team_icon(g, x, y, s, alive)
+    local fw = s * 0.19
+    local fh = s * 0.58
+    local gap = s * 0.05
+    local x0 = x + (s - (4 * fw + 3 * gap)) / 2
+    local top = y + s * 0.94 - fh
+    local o = math.max(1, floor(s / 24))
+    for i = 1, 4 do
+        local fx = x0 + (i - 1) * (fw + gap)
+        for _, d in ipairs({ { -o, 0 }, { o, 0 }, { 0, -o }, { 0, o } }) do
+            tiny_person(g, i, fx + d[1], top + d[2], fw, fh, 0)
+        end
+    end
+    for i = 1, 4 do
+        local fx = x0 + (i - 1) * (fw + gap)
+        local lv = (alive and alive[i] == false) and 0.5 or 1
+        tiny_person(g, i, fx, top, fw, fh, lv)
+    end
+end
+
 function A.party_icon(g, x, y, s)
     local cx, cy = x + s / 2, y + s / 2
     local r = s * 0.36
@@ -1340,6 +1395,100 @@ function EL.medtower(g, X, Y, W, H, xf)
     A.tri(g, x - w * 0.15, top - H * 0.1, w * 1.3, H * 0.1, 0.6)
     g:rect(x + w * 0.45, top - H * 0.16, math.max(2, W * 0.005), H * 0.06, 0.9)
 end
+-- helicopter parked on a landing pad, nose to the left, rotor turning slowly
+function EL.helipad(g, X, Y, W, H, xf, yf)
+    g:rect(X + W * (xf - 0.02), Y + H * yf, W * 0.26, H * 0.03, 0.6)
+    g:rect(X + W * (xf + 0.04), Y + H * yf, W * 0.06, H * 0.012, 0.05)
+end
+-- flying = true: no pad below it, and it bobs in the air
+function EL.helicopter(g, X, Y, W, H, xf, yf, flying)
+    local x, base = X + W * xf, Y + H * yf
+    local px = math.max(1, W / 260)
+    local cx, cy = x + W * 0.07, base - H * 0.15
+    if flying then
+        base = base + wob(g, H * 0.015)
+        cy = base - H * 0.15
+    else
+        EL.helipad(g, X, Y, W, H, xf, yf)
+    end
+    -- tail boom, fin and tail rotor
+    g:poly({ cx + W * 0.03, cy - H * 0.05, x + W * 0.215, cy - H * 0.045, x + W * 0.215, cy - H * 0.015, cx + W * 0.03, cy + H * 0.04 }, 0.85)
+    g:poly({ x + W * 0.195, cy - H * 0.03, x + W * 0.21, cy - H * 0.14, x + W * 0.225, cy - H * 0.14, x + W * 0.22, cy - H * 0.02 }, 0.85)
+    if frame(g) % 2 == 0 then
+        g:rect(x + W * 0.216, cy - H * 0.16, px, H * 0.12, 0.45)
+    else
+        g:rect(x + W * 0.2, cy - H * 0.1, W * 0.034, px, 0.45)
+    end
+    -- cabin, windows, stripe
+    g:ellipse(cx, cy, W * 0.065, H * 0.095, 0.85)
+    g:ellipse(cx - W * 0.03, cy - H * 0.02, W * 0.026, H * 0.05, 0.1)
+    g:rect(cx + W * 0.004, cy - H * 0.055, W * 0.016, H * 0.05, 0.1)
+    g:rect(cx + W * 0.026, cy - H * 0.055, W * 0.014, H * 0.05, 0.1)
+    g:rect(cx - W * 0.05, cy + H * 0.035, W * 0.1, px, 0.1)
+    -- skids
+    g:rect(cx - W * 0.03, cy + H * 0.08, px, H * 0.06, 1)
+    g:rect(cx + W * 0.03, cy + H * 0.08, px, H * 0.06, 1)
+    g:rect(cx - W * 0.06, base - H * 0.015, W * 0.12, H * 0.015, 1)
+    -- mast and main rotor
+    g:rect(cx - px, cy - H * 0.15, 2 * px, H * 0.07, 1)
+    local half = W * ({ 0.13, 0.08, 0.03, 0.08 })[frame(g) + 1]
+    g:rect(cx - half, cy - H * 0.16, 2 * half, math.max(1, H * 0.014), 1)
+end
+-- security guard: dark suit, sunglasses, hands folded
+function EL.guard(g, X, Y, W, H, xf, yf, size)
+    local u = H * (size or 0.02)
+    local x, base = X + W * xf, Y + H * yf
+    local look = ({ 0, 0, 1, 0 })[(frame(g) + floor(xf * 20)) % 4 + 1]
+    g:rect(x - 3 * u, base - 5 * u, 2.4 * u, 5 * u, 1)
+    g:rect(x + 0.6 * u, base - 5 * u, 2.4 * u, 5 * u, 1)
+    g:rect(x - 3.5 * u, base - 12 * u, 7 * u, 7.5 * u, 0.92)
+    g:poly({ x - 1.5 * u, base - 12 * u, x + 1.5 * u, base - 12 * u, x, base - 8 * u }, 0)
+    g:rect(x - 1.5 * u, base - 7.5 * u, 3 * u, 1.2 * u, 0.3)
+    g:rect(x - 2 * u, base - 16 * u, 4 * u, 4 * u, 0.3)
+    g:rect(x - 2 * u, base - 17 * u, 4 * u, 1.4 * u, 1)
+    g:rect(x - 2 * u + look, base - 14.8 * u, 4 * u, 1.2 * u, 1)
+end
+-- helicopter pilot: helmet, flight suit, one arm waving
+function EL.pilot(g, X, Y, W, H, xf, yf)
+    local u = H * 0.016
+    local x, base = X + W * xf, Y + H * yf
+    local wave = ({ -2, 0, 2, 0 })[frame(g) + 1] * u
+    g:rect(x - 2.6 * u, base - 5 * u, 2.2 * u, 5 * u, 0.75)
+    g:rect(x + 0.4 * u, base - 5 * u, 2.2 * u, 5 * u, 0.75)
+    g:rect(x - 3 * u, base - 12 * u, 6 * u, 7.5 * u, 0.6)
+    g:rect(x - 0.4 * u, base - 12 * u, math.max(1, 0.8 * u), 7 * u, 0.95)
+    g:rect(x + 2.6 * u, base - 11.5 * u, 1.8 * u, 6 * u, 0.7)
+    g:line(x - 2.5 * u, base - 11 * u, x - 5 * u + wave, base - 18 * u, 0.7, math.max(2, 1.6 * u))
+    g:circle(x - 5 * u + wave, base - 18.6 * u, 1.2 * u, 0.3)
+    g:rect(x - 1.8 * u, base - 15.5 * u, 3.6 * u, 3.5 * u, 0.3)
+    g:circle(x, base - 15.6 * u, 2.6 * u, 0.95)
+    g:rect(x - 1.8 * u, base - 15 * u, 3.6 * u, 1.6 * u, 0.15)
+end
+-- the Florida shore falling behind
+function EL.coast(g, X, Y, W, H, yf)
+    local y = Y + H * yf
+    g:poly({ X, y - H * 0.02, X + W * 0.14, y, X + W * 0.24, y + H * 0.05, X + W * 0.12, y + H * 0.12, X, y + H * 0.17 }, pat(0.15, 0.27, "noise"))
+end
+-- estate wall with a barred gate between x0 and x1
+function EL.gate(g, X, Y, W, H, x0, x1)
+    local top, base = Y + H * 0.68, Y + H * 0.93
+    local px = math.max(1, W / 260)
+    for _, s in ipairs({ { 0, x0 }, { x1, 1 } }) do
+        g:rect(X + W * s[1], top, W * (s[2] - s[1]), base - top, pat(0.18, 0.28, "brick"))
+        g:rect(X + W * s[1], top - H * 0.02, W * (s[2] - s[1]), H * 0.03, 0.8)
+    end
+    for _, xf in ipairs({ x0, x1 }) do
+        g:rect(X + W * (xf - 0.015), top - H * 0.08, W * 0.03, base - top + H * 0.08, 0.35)
+        g:border(X + W * (xf - 0.015), top - H * 0.08, W * 0.03, base - top + H * 0.08, T(g), 1)
+        g:circle(X + W * xf, top - H * 0.1, H * 0.03, 0.9)
+    end
+    local n = 12
+    for k = 1, n - 1 do
+        g:rect(X + W * (x0 + (x1 - x0) * k / n), top - H * 0.03, px, base - top + H * 0.03, 1)
+    end
+    g:rect(X + W * x0, top, W * (x1 - x0), px, 1)
+    g:rect(X + W * x0, base - H * 0.05, W * (x1 - x0), px, 1)
+end
 function EL.barge(g, X, Y, W, H, xf)
     local x = X + W * xf
     g:rect(x, Y + H * 0.84, W * 0.3, H * 0.06, 0.45)
@@ -1373,10 +1522,8 @@ local function sky(g, x, y, w, h)
     end
     g:circle(x + w * 0.82, y + h * 0.22, h * 0.13, pat(0.12, 0.2, "check"))
     g:circle(x + w * 0.82, y + h * 0.22, h * 0.10, 0.06)
-    local t = tick(g)
-    for i, c in ipairs({ { 0.1, 0.12, 1.0 }, { 0.55, 0.2, 0.7 }, { 0.85, 0.08, 0.8 } }) do
-        local span = w * 1.4
-        local cx = x + ((c[1] * span + t * w * 0.012 * (1 + i * 0.3)) % span) - w * 0.2
+    for _, c in ipairs({ { 0.1, 0.12, 1.0 }, { 0.55, 0.2, 0.7 }, { 0.85, 0.08, 0.8 } }) do
+        local cx = x + w * c[1]
         local cy = y + h * c[2]
         local sz = h * 0.05 * c[3]
         g:ellipse(cx, cy + sz * 0.5, sz * 3.2, sz * 0.9, 0.12)
@@ -1386,13 +1533,12 @@ local function sky(g, x, y, w, h)
     end
 end
 
--- a few birds gliding across
+-- a few birds in the sky (static: the sky does not animate)
 local function birds(g, x, y, w, h)
-    local t = tick(g)
     for i = 0, 2 do
-        local bx = x + ((i * 0.31 + t * 0.025 * (1 + i * 0.15)) % 1.2 - 0.1) * w
-        local by = y + h * (0.1 + i * 0.07) + ((t + i) % 2)
-        local up = (frame(g) + i) % 2 == 0
+        local bx = x + (0.2 + i * 0.27) * w
+        local by = y + h * (0.1 + i * 0.07)
+        local up = i % 2 == 0
         if up then
             g:line(bx - 3, by - 2, bx, by, 0.85)
             g:line(bx, by, bx + 3, by - 2, 0.85)
@@ -1495,24 +1641,58 @@ local function scene_raw(g, kind, x, y, w, h)
         g:rect(bx + w * 0.06, wl + h * 0.06, w * 0.05, h * 0.06, 0.8)
     elseif kind == "rocket" then
         g:rect(x, ground, w, y + h - ground, pat(0.25, 0.35, "noise"))
-        local gx = x + w * 0.38
-        g:rect(gx, y + h * 0.1, w * 0.05, ground - y - h * 0.1, pat(0.75, 0.9, "check"))
-        for k = 0, 6 do
-            g:rect(gx, y + h * (0.15 + k * 0.09), w * 0.1, math.max(1, h * 0.012), 0.8)
-            g:line(gx, y + h * (0.15 + k * 0.09), gx + w * 0.05, y + h * (0.24 + k * 0.09), 0.7)
+        -- launch tower with cross-bracing and a crew arm
+        local px = math.max(1, w / 260)
+        local tx, tw = x + w * 0.36, w * 0.055
+        local ttop = y + h * 0.1
+        g:rect(tx, ttop, tw, ground - ttop, pat(0.45, 0.6, "check"))
+        g:rect(tx, ttop, px, ground - ttop, 0.95)
+        g:rect(tx + tw - px, ttop, px, ground - ttop, 0.95)
+        for k = 0, 7 do
+            local ky = ttop + (ground - ttop) * k / 8
+            g:rect(tx, ky, tw, px, 0.95)
+            g:line(tx, ky, tx + tw, ky + (ground - ttop) / 8, 0.9)
         end
-        local rx = x + w * 0.5
-        g:rect(rx, y + h * 0.22, w * 0.06, ground - y - h * 0.22, 0.1)
-        g:rect(rx + w * 0.04, y + h * 0.22, w * 0.02, ground - y - h * 0.22, pat(0.2, 0.3, "check"))
-        g:border(rx, y + h * 0.22, w * 0.06, ground - y - h * 0.22, 1, 1)
-        g:rect(rx, y + h * 0.4, w * 0.06, h * 0.03, 0.8)
-        A.tri(g, rx, y + h * 0.08, w * 0.06, h * 0.14, 1)
-        g:rect(rx - w * 0.015, ground - h * 0.12, w * 0.015, h * 0.12, 1)
-        g:rect(rx + w * 0.06, ground - h * 0.12, w * 0.015, h * 0.12, 1)
+        g:rect(tx + tw * 0.45, y + h * 0.01, px, h * 0.09, 0.9)
+        -- slim white two-stage booster: wide fairing, black interstage,
+        -- grid fins and folded landing legs
+        local cx, rw = x + w * 0.5, w * 0.027
+        local rx = cx - rw / 2
+        local fw = rw * 1.6
+        local base = ground - h * 0.05
+        local function body(bx, by, bw, bh)
+            g:rect(bx, by, bw, bh, 0.0)
+            g:rect(bx + bw * 0.68, by, bw * 0.32, bh, pat(0.12, 0.3, "check"))
+            g:rect(bx - px, by, px, bh, 0.9)
+            g:rect(bx + bw, by, px, bh, 0.9)
+        end
+        body(rx, y + h * 0.24, rw, base - y - h * 0.24)
+        body(cx - fw / 2, y + h * 0.13, fw, h * 0.09)
+        for k = 0, 11 do -- pointed nose cone
+            local q = k / 12
+            local hw = fw / 2 * (1 - q ^ 1.8)
+            local ny = y + h * 0.13 - h * 0.11 * (k + 1) / 12
+            g:rect(cx - hw - px, ny, 2 * hw + 2 * px, h * 0.01 + 1, 0.9)
+            g:rect(cx - hw, ny + px, 2 * hw, h * 0.01 + 1, 0.0)
+        end
+        g:poly({ cx - fw / 2 - px, y + h * 0.215, cx + fw / 2 + px, y + h * 0.215, rx + rw + px, y + h * 0.25, rx - px, y + h * 0.25 }, 0.55)
+        g:rect(rx - px, y + h * 0.36, rw + 2 * px, h * 0.055, 1) -- interstage
+        for _, side in ipairs({ -1, 1 }) do
+            local ex = side < 0 and rx - px or rx + rw + px
+            -- grid fin
+            g:rect(side < 0 and ex - w * 0.016 or ex, y + h * 0.42, w * 0.016, h * 0.035, pat(0.95, 0.5, "check"))
+            -- folded landing leg
+            g:poly({ ex, base - h * 0.2, ex + side * w * 0.012, base - h * 0.01, ex, base - h * 0.01 }, 0.95)
+        end
+        g:rect(rx, base - h * 0.13, rw, h * 0.13, pat(0.25, 0.5, "noise")) -- soot
+        for k = 0, 2 do g:rect(rx + rw * (0.08 + k * 0.33), base, rw * 0.2, h * 0.02, 1) end
+        -- crew arm to the upper stage, and the launch mount
+        g:rect(tx + tw, y + h * 0.27, rx - tx - tw, h * 0.025, 0.85)
+        g:rect(cx - w * 0.045, ground - h * 0.03, w * 0.09, h * 0.03, 0.9)
         -- venting steam
         for k = 0, 1 do
             local st = (t + k * 2) % 4
-            g:ellipse(rx + w * 0.03 + (k == 0 and -1 or 1) * w * (0.04 + st * 0.02), ground - h * (0.02 + st * 0.03), w * (0.02 + st * 0.01), h * 0.03, 0.08)
+            g:ellipse(cx + (k == 0 and -1 or 1) * w * (0.045 + st * 0.02), ground - h * (0.02 + st * 0.03), w * (0.02 + st * 0.01), h * 0.03, 0.08)
         end
         g:rect(x + w * 0.7, ground - h * 0.1, w * 0.2, h * 0.1, pat(0.62, 0.72, "brick"))
         g:rect(x + w * 0.77, ground - h * 0.07, w * 0.06, h * 0.07, 1)

@@ -28,6 +28,34 @@ local ffi = require("ffi")
 
 local floor = math.floor
 
+-- the button font ships inside the plugin folder; KOReader opens font files
+-- by absolute path or by a path starting with "./"
+local PLUGIN_DIR = (debug.getinfo(1, "S").source or ""):match("^@(.*)[/\\]main%.lua$") or "."
+if not PLUGIN_DIR:match("^/") and not PLUGIN_DIR:match("^%./") then
+    PLUGIN_DIR = "./" .. PLUGIN_DIR
+end
+-- display: weathered button captions; title: tall condensed poster lettering
+local FONTS = {
+    display = PLUGIN_DIR .. "/fonts/RubikDistressed-Regular.ttf",
+    title = PLUGIN_DIR .. "/fonts/Anton-Regular.ttf",
+}
+
+-- face of a font file whose line height fits px (few lookups, also for
+-- very large sizes)
+local function fitFace(path, px)
+    local ref = 24
+    local f = Font:getFace(path, ref)
+    if not f then return nil end
+    local size = math.max(1, floor(ref * px / f.ftsize:getHeightAndAscender()))
+    for _ = 1, 10 do
+        local face = Font:getFace(path, size)
+        if not face then return nil end
+        if size <= 1 or math.ceil(face.ftsize:getHeightAndAscender()) <= px then return face end
+        size = size - 1
+    end
+    return Font:getFace(path, size)
+end
+
 -- animation: one frame per ANIM_DELAY seconds, only the picture area is
 -- refreshed; it pauses after ANIM_IDLE frames without a tap to save battery
 local ANIM_DELAY = 1.0
@@ -96,18 +124,29 @@ function Gfx:color(level)
     return c
 end
 
-function Gfx:rect(x, y, w, h, level)
+-- r: optional corner radius
+function Gfx:rect(x, y, w, h, level, r)
     local x0, y0 = floor(x), floor(y)
     local x1, y1 = floor(x + w), floor(y + h)
     if x1 <= x0 or y1 <= y0 then return end
-    self.bb:paintRect(self.ox + x0, self.oy + y0, x1 - x0, y1 - y0, self:color(level))
+    r = r and floor(r) or 0
+    if r > 0 and self.bb.paintRoundedRect then
+        self.bb:paintRoundedRect(self.ox + x0, self.oy + y0, x1 - x0, y1 - y0, self:color(level), r)
+    else
+        self.bb:paintRect(self.ox + x0, self.oy + y0, x1 - x0, y1 - y0, self:color(level))
+    end
 end
 
-function Gfx:border(x, y, w, h, bw, level)
+function Gfx:border(x, y, w, h, bw, level, r)
     local x0, y0 = floor(x), floor(y)
     local ww, hh = floor(x + w) - x0, floor(y + h) - y0
     if ww <= 0 or hh <= 0 then return end
-    self.bb:paintBorder(self.ox + x0, self.oy + y0, ww, hh, math.max(1, floor(bw)), self:color(level))
+    r = r and floor(r) or 0
+    if r > 0 then
+        self.bb:paintBorder(self.ox + x0, self.oy + y0, ww, hh, math.max(1, floor(bw)), self:color(level), r, true)
+    else
+        self.bb:paintBorder(self.ox + x0, self.oy + y0, ww, hh, math.max(1, floor(bw)), self:color(level))
+    end
 end
 
 function Gfx:circle(cx, cy, r, level)
@@ -116,13 +155,28 @@ function Gfx:circle(cx, cy, r, level)
     self.bb:paintCircle(self.ox + floor(cx), self.oy + floor(cy), r, self:color(level))
 end
 
-function Gfx:face(px)
+-- font: nil for KOReader's UI font, or a key of FONTS
+function Gfx:face(px, font)
     px = floor(px)
-    local f = self.faces[px]
+    local path = font and FONTS[font]
+    local key = (path and font or "c") .. px
+    local f = self.faces[key]
     if not f then
-        local size = TextWidget:getFontSizeToFitHeight("cfont", px, 0)
-        f = Font:getFace("cfont", size)
-        self.faces[px] = f
+        self.font_failed = self.font_failed or {}
+        if path and not self.font_failed[font] then
+            local ok, face = pcall(fitFace, path, px)
+            if ok and face then
+                f = face
+            else
+                logger.warn("Florida Rangers: font not available, using the UI font:", path)
+                self.font_failed[font] = true
+            end
+        end
+        if not f then
+            local size = TextWidget:getFontSizeToFitHeight("cfont", px, 0)
+            f = Font:getFace("cfont", size)
+        end
+        self.faces[key] = f
     end
     return f
 end
@@ -131,7 +185,7 @@ function Gfx:text(str, x, y, px, opts)
     opts = opts or {}
     local tw = TextWidget:new{
         text = str,
-        face = self:face(px),
+        face = self:face(px, opts.font),
         bold = opts.bold,
         fgcolor = self:color(opts.color or 1),
         padding = 0,
@@ -151,8 +205,33 @@ function Gfx:text(str, x, y, px, opts)
     return sz.w, sz.h
 end
 
-function Gfx:textWidth(str, px, bold)
-    local tw = TextWidget:new{ text = str, face = self:face(px), bold = bold, padding = 0 }
+-- coverage mask (0..1) of a line of text, for the title lettering
+function Gfx:textMask(str, px, font)
+    local tw = TextWidget:new{
+        text = str,
+        face = self:face(px, font),
+        fgcolor = Blitbuffer.COLOR_BLACK,
+        padding = 0,
+    }
+    local sz = tw:getSize()
+    local w, h = math.max(1, floor(sz.w)), math.max(1, floor(sz.h))
+    local bb = Blitbuffer.new(w, h, Blitbuffer.TYPE_BB8)
+    bb:fill(Blitbuffer.COLOR_WHITE)
+    tw:paintTo(bb, 0, 0)
+    tw:free()
+    local p = ffi.cast("uint8_t*", bb.data)
+    local stride = tonumber(bb.stride)
+    local d = {}
+    for y = 0, h - 1 do
+        local row, o = y * stride, y * w + 1
+        for x = 0, w - 1 do d[o + x] = (255 - p[row + x]) / 255 end
+    end
+    bb:free()
+    return { w = w, h = h, d = d }
+end
+
+function Gfx:textWidth(str, px, bold, font)
+    local tw = TextWidget:new{ text = str, face = self:face(px, font), bold = bold, padding = 0 }
     local w = tw:getSize().w
     tw:free()
     return w

@@ -175,13 +175,28 @@ C.places = {
     },
     maralago = {
         name = "Mar-a-Lago", label = "Mar-a-Lago", scene = "maralago",
-        desc = "The 1920s Mediterranean-style estate on the Palm Beach barrier island, between the lagoon and the Atlantic. Its tall tower is now a lookout, the garden walls carry sandbags, and the Palm Beach Guard patrols the beach.",
-        desc_done = "The smugglers' boats lie wrecked on the beach. The Guard has added your names to the estate's guest book.",
+        desc = "The 1920s Mediterranean-style estate on the Palm Beach barrier island, between the lagoon and the Atlantic. Its tall tower is now a lookout, the garden walls carry sandbags, and a helicopter waits on the lawn next to the mansion. Security guards with earpieces watch your every step. Donald Drumpf is somewhere in the ballroom.",
+        -- first entry whose engine check passes replaces the description (and scene)
+        states = {
+            { when = "pilotRides", scene = "maralago_pilot",
+              desc = "The helicopter is back on the lawn next to the mansion. The pilot stands beside it and waves at you." },
+            { when = "pilotSells", scene = "maralago_pilot",
+              desc = "Drumpf is gone, and the Palm Beach Guard has taken over the estate. The helicopter pilot is still waiting on the lawn to sell a rocket launcher before flying away." },
+            { when = "drumpfBeaten", scene = "maralago_empty",
+              desc = "Drumpf is gone, and the Palm Beach Guard has taken over the estate. The helicopter pad next to the mansion is empty." },
+        },
+        gate = {
+            flag = "password", scene = "maralago_gate",
+            text = "The gates of Mar-a-Lago are shut. Behind the bars you can see security guards in dark suits and sunglasses, more of them on the walls, and a helicopter on the lawn next to the mansion.\n\nOne guard touches his earpiece. 'Private property. Password?'\n\nYou don't have one. 'Then turn around.'",
+            welcome = "Security guards in dark suits and sunglasses watch you walk up to the gate. More of them stand by the helicopter next to the mansion.\n\n'Password?'\n\n'Covfefe.'\n\nThe guard looks at his colleague, shrugs, and opens the gate.",
+        },
         actions = {
             { "Talk to the head steward", "talk:steward" },
             { "Spa treatment (20 scrap)", "heal:20" },
             { "Estate armory", "shop:maralago" },
-            { "Help repel the smuggler raid", "fight:maralago", "maralago_done" },
+            { "Confront Donald Drumpf", "fight:drumpf", "drumpf_done" },
+            -- when = engine check that must pass for the action to be offered
+            { "Talk to the helicopter pilot", "pilot:talk", when = "pilotHere" },
         },
     },
     sanibel = {
@@ -271,8 +286,8 @@ C.spots = {
         desc_done = "The halls are empty except for piles of abandoned costumes.",
         actions = { { "Storm the exhibit halls", "fight:orl_convention", "orl_convention_done" } } },
     orl_parks = { name = "Theme Park Gates", label = "Theme parks", scene = "themepark",
-        desc = "Ride towers, a fake volcano and roller-coaster loops rise behind the gates. Somewhere in the show buildings, old animatronics still walk their routes.",
-        desc_done = "The rides stand still. The animatronics' music has finally stopped.",
+        desc = "Ride towers, a fake volcano and roller-coaster loops rise behind the gates. Somewhere in the show buildings, old animatronics still walk their routes, and somebody is whistling. Scavengers warn that they wear steel plating and hit like trucks: bring Kevlar or better, and something heavier than a pistol.",
+        desc_done = "The rides stand still. The Steamboat Mouse has finally stopped whistling.",
         actions = { { "Search the show buildings", "fight:orlando", "orlando_done" } } },
     orl_airport = { name = "Orlando Airport", label = "Airport", scene = "airport",
         desc = "Long terminals and a dead monorail. Gun runners use the runways to land salvaged planes.",
@@ -386,8 +401,6 @@ C.fights = {
         intro = "Smugglers dive behind the hotel planters and set their dogs on you." },
     mia_cruise = { backdrop = "interior", title = "The Captain's crew", groups = { { "smugglers", 4, 40 }, { "captain", 1, 70 } }, boss = true,
         intro = "The Captain appears on the bridge wing with a megaphone: 'Permission to come aboard... DENIED!'" },
-    maralago = { backdrop = "beach", title = "Smuggler raid", groups = { { "smugglers", 4, 50 }, { "raiders", 3, 40 } },
-        intro = "Speedboats run up on the beach below the seawall. The Guard opens fire from the tower and waves you down to the lawn." },
     okeechobee = { backdrop = "water", title = "The giant gar", groups = { { "gar", 1, 30 }, { "gators", 2, 20 } }, boss = true,
         intro = "The airboat stops. The water swells, and a fish as long as the boat rises with a mouth full of needle teeth." },
 }
@@ -419,8 +432,6 @@ C.rewards = {
         text = "The hotel safes are full of smuggled scrap and ammo." },
     mia_cruise = { scrap = 200, medkits = 3, armor = "riot",
         text = "The Captain's suite holds his riot armor, three medkits and a mountain of scrap." },
-    maralago = { scrap = 120, ammo = 30,
-        text = "The head steward pays you from the estate's strongroom and has the kitchen pack ammo for the road." },
     okeechobee = { scrap = 150, armor = "kevlar",
         text = "The fishermen cheer and pay you in scrap. They give you a Kevlar vest that once belonged to a game warden." },
 }
@@ -451,7 +462,8 @@ C.loot = {
 ------------------------------------------------------------------------
 C.talk = {
     dockmaster = "The dockmaster spits into the bay. 'Down the coast there's an island full of Germans. Came for a beach holiday and never left. Best gunsmiths in Florida. And up the panhandle, Apalachicola built a fort out of oyster shells, believe it or not.'",
-    steward = "The head steward straightens his jacket. 'The Guard has held this house since the storms. We keep the tower lit so boats can find the inlet. Smugglers from the Miami side test our seawall every few weeks. Down the coast you'll find the Yacht Fort, and inland the stilt town on Lake Okeechobee.'",
+    steward_drumpf = "The head steward glances at the guards and whispers. 'Mr. Drumpf hasn't paid anyone here in years. Not me, not the cooks, not even his helicopter pilot. You'll find him in the ballroom, rehearsing. His guards shoot well, so stop by our armory first.'",
+    steward = "The head steward straightens his jacket. 'The Guard has held this house since the storms. We keep the tower lit so boats can find the inlet. It's much quieter without the speeches. Down the coast you'll find the Yacht Fort, and inland the stilt town on Lake Okeechobee.'",
     yachtcaptain = "The harbor master adjusts his captain's hat. 'Two hundred yachts, one fort. The Neon Bazaar in Miami is just south. And out on Lake Okeechobee there's a whole town on stilts. Tell them Yacht Fort says hi.'",
     oysterman = "'Best oysters in the world, still,' the oysterman says, shucking one for you. 'The capitol in Tallahassee is up the road, but the gun runners took it. And Fort Pensacola is west, if you need guns.'",
     airboat = "The airboat pilot points at the dark water. 'There's a gar out there longer than my boat. It ate two nets and a cousin. Kill it and the whole town will owe you. Fort Lauderdale is east of here, the Gator Shrine south.'",
@@ -497,7 +509,12 @@ C.scenes = {
     yachts = { { "water", 0.6 }, { "boat", 0.05, 0.3, 0.6 }, { "boat", 0.3, 0.35, 0.58 }, { "yacht", 0.55, 0.42, 0.62 }, { "boat", 0.12, 0.25, 0.75 }, { "flag", 0.75, 0.22, { 1, 0.4, 1 } }, { "palm", 0.9, 0.6, 0.45 } },
     oyster = { { "water", 0.7 }, { "wall", 0.15, 0.85, 0.55, 0.15, 0.25, "dots" }, { "lighthouse", 0.83, 0.68, 0.55 }, { "boat", 0.2, 0.25, 0.78 }, { "boat", 0.5, 0.2, 0.8 } },
     stilts = { { "water", 0.55 }, { "hut", 0.08 }, { "hut", 0.3 }, { "hut", 0.55 }, { "hut", 0.75 }, { "causeway", 0.62 }, { "airboat", 0.2, 0.8 } },
-    maralago = { { "ground", 0.8, 0.12 }, { "water", 0.88 }, { "palm", 0.05, 0.82, 0.5 }, { "villa", 0.14 }, { "medtower", 0.36 }, { "palm", 0.72, 0.82, 0.55 }, { "palm", 0.88, 0.82, 0.45 }, { "walkers", 0.86, 2 } },
+    maralago = { { "ground", 0.8, 0.12 }, { "water", 0.88 }, { "villa", 0.1 }, { "medtower", 0.32 }, { "palm", 0.05, 0.82, 0.5 }, { "palm", 0.95, 0.82, 0.5 }, { "helicopter", 0.68, 0.8 }, { "guard", 0.645, 0.86, 0.014 }, { "guard", 0.04, 0.86, 0.014 } },
+    maralago_pilot = { { "ground", 0.8, 0.12 }, { "water", 0.88 }, { "villa", 0.1 }, { "medtower", 0.32 }, { "palm", 0.05, 0.82, 0.5 }, { "palm", 0.95, 0.82, 0.5 }, { "helicopter", 0.7, 0.8 }, { "pilot", 0.655, 0.87 } },
+    maralago_empty = { { "ground", 0.8, 0.12 }, { "water", 0.88 }, { "villa", 0.1 }, { "medtower", 0.32 }, { "palm", 0.05, 0.82, 0.5 }, { "palm", 0.95, 0.82, 0.5 }, { "helipad", 0.68, 0.8 } },
+    maralago_takeoff = { { "ground", 0.8, 0.12 }, { "water", 0.88 }, { "villa", 0.1 }, { "medtower", 0.32 }, { "palm", 0.05, 0.82, 0.5 }, { "palm", 0.95, 0.82, 0.5 }, { "helipad", 0.68, 0.8 }, { "helicopter", 0.62, 0.42, true } },
+    escape = { { "water", 0.72 }, { "coast", 0.72 }, { "palm", 0.03, 0.74, 0.4 }, { "palm", 0.13, 0.75, 0.3 }, { "helicopter", 0.46, 0.5, true } },
+    maralago_gate = { { "ground", 0.8, 0.12 }, { "villa", 0.1 }, { "medtower", 0.32 }, { "palm", 0.03, 0.82, 0.5 }, { "helicopter", 0.68, 0.76 }, { "gate", 0.4, 0.6 }, { "guard", 0.1, 0.97 }, { "guard", 0.33, 0.97 }, { "guard", 0.64, 0.97 }, { "guard", 0.86, 0.97 } },
     shellfort = { { "ground", 0.8, 0.08 }, { "water", 0.88 }, { "castle", 0.18, 0.64 }, { "lighthouse", 0.85, 0.8, 0.55 }, { "flag", 0.47, 0.06, { 1, 0.6, 0.25 } }, { "palm", 0.05, 0.8, 0.45 }, { "walkers", 0.8600000000000001, 2 } },
     minarets = { { "ground", 0.8, 0.3 }, { "longbuilding", 0.1, 0.9, 0.48, 0.55 }, { "minaret", 0.2, 0.25 }, { "minaret", 0.45, 0.15 }, { "minaret", 0.7, 0.22 }, { "palm", 0.88, 0.8, 0.45 }, { "walkers", 0.8300000000000001, 2 } },
     cigar = { { "ground", 0.8, 0.45 }, { "brick", 0.05, 0.4, 0.35 }, { "brick", 0.5, 0.42, 0.4 }, { "chimney", 0.3, 0.12 }, { "balcony", 0.55, 0.92, 0.55 }, { "sprite", "chicken", 0.4, 0.66, 0.14, 0.14 }, { "sprite", "chicken", 0.62, 0.68, 0.12, 0.12 }, { "walkers", 0.8300000000000001, 2 } },

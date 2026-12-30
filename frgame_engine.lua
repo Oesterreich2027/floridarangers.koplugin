@@ -6,6 +6,8 @@ local D = require("frgame_data")
 local M = require("frgame_map")
 local A = require("frgame_art")
 local FO = require("frgame_foes")
+local TM = require("frgame_team")
+local TI = require("frgame_title")
 local C = require("frgame_citydata")
 local CM = require("frgame_cities")
 
@@ -27,6 +29,12 @@ if not D._merged then
     }
     for id, v in pairs(C.talk_reveals) do D.talk_reveals[id] = v end
     A.specs = C.scenes
+    -- the rocket launcher costs twice as much as the most expensive other weapon
+    local top = 0
+    for id, w in pairs(D.weapons) do
+        if id ~= "rocket" and (w.price or 0) > top then top = w.price end
+    end
+    D.weapons.rocket.price = 2 * top
 end
 
 local floor, max, min, abs = math.floor, math.max, math.min, math.abs
@@ -222,6 +230,8 @@ function E:xpNext(level) return 100 * level + 50 * level * (level - 1) end
 ------------------------------------------------------------------------
 function E:animRegion()
     if not self.prefs.animate then return nil end
+    -- fights (and their result screen) stay still
+    if self.screen == "combat" or (self.screen == "message" and self.msg and self.msg.sprite) then return nil end
     return self.anim_rect
 end
 
@@ -246,18 +256,18 @@ function E:markAnim(x, y, w, h)
 end
 
 -- animated portrait of a foe group inside a frame
+-- foes are drawn still, in their neutral pose (animation pauses during fights)
 function E:drawFoe(g, id, e, backdrop, x, y, w, h, phase)
-    local f = (self.anim_tick + (phase or 0)) % 4
+    local f = 0
     local bd = backdrop or "scrub"
     if id == "gar" then bd = "water" end
     local scale = max(1, min(floor(w / FO.W), floor(h / FO.H)))
     local cw = min(FO.W * 3, floor(w / scale))
-    local cv = FO.portrait(id, e.sprite, bd, f, self.anim_tick, cw)
+    local cv = FO.portrait(id, e.sprite, bd, f, 0, cw)
     local pw, ph = cv.w * scale, FO.H * scale
     local px, py = x + floor((w - pw) / 2), y + floor((h - ph) / 2)
     g:pixels(cv, px, py, scale)
     g:border(px - 1, py - 1, pw + 2, ph + 2, 1, 1)
-    self:markAnim(px, py, pw, ph)
 end
 
 function E:takeFullRefresh()
@@ -369,6 +379,10 @@ function E:load()
         end
     end
     self.log = {}
+    if t.flags.left_florida then
+        self:go("ending")
+        return true
+    end
     self:reveal()
     self:addLog("Welcome back, rangers. Day " .. t.day .. ".")
     self.grace = 2
@@ -568,6 +582,19 @@ end
 ------------------------------------------------------------------------
 function E:enterPlace(id)
     local s = self.s
+    local def = self:placeDef(id)
+    local gate = def.gate
+    if gate and not s.flags[gate.flag] then
+        s.known[id] = true
+        self:message(def.name, gate.text, { { "Back", function() self:leavePlace() end } }, gate.scene)
+        self:save(true)
+        return
+    end
+    if gate and not s.flags["gate_" .. id] then
+        s.flags["gate_" .. id] = true
+        self:message(def.name, gate.welcome, { { "Go in", function() self:enterPlace(id) end } }, gate.scene)
+        return
+    end
     s.known[id] = true
     s.flags["visited_" .. id] = true
     self.place = id
@@ -588,6 +615,112 @@ function E:placeDone(id)
         if a[3] and self.s.flags[a[3]] then return true end
     end
     return false
+end
+
+function E:placeActions(id)
+    local flags = self.s.flags
+    local acts = {}
+    for _, a in ipairs(self:placeDef(id).actions or {}) do
+        if not (a[3] and flags[a[3]]) and (not a.when or self[a.when](self)) then table.insert(acts, a) end
+    end
+    return acts
+end
+
+-- places can change as the story moves on: the first state whose check passes
+function E:placeState(def)
+    for _, st in ipairs(def.states or {}) do
+        if self[st.when](self) then return st end
+    end
+end
+
+function E:placeScene(id)
+    local def = self:placeDef(id)
+    local st = self:placeState(def)
+    return st and st.scene or def.scene
+end
+
+function E:placeDesc(id)
+    local def = self:placeDef(id)
+    local st = self:placeState(def)
+    if st then return st.desc end
+    if def.desc_done and self:placeDone(id) then return def.desc_done end
+    return def.desc
+end
+
+-- does anyone on the team carry a weapon that breaks hulls?
+function E:hasPierce()
+    for _, r in ipairs(self.s.party) do
+        if self:weapon(r).pierce then return true end
+    end
+    return false
+end
+
+-- the helicopter pilot at Mar-a-Lago: sells the rocket launcher once Drumpf is
+-- beaten, flies off, and comes back when the radio works again
+function E:drumpfBeaten() return self.s.flags.drumpf_done end
+
+function E:pilotSells()
+    local f = self.s.flags
+    return f.drumpf_done and not f.canaveral_done and not f.launcher_sold and not self:hasPierce()
+end
+
+function E:pilotRides()
+    local f = self.s.flags
+    return f.drumpf_done and f.canaveral_done and not f.left_florida
+end
+
+function E:pilotHere() return self:pilotSells() or self:pilotRides() end
+
+function E:talkPilot(waiting)
+    local s = self.s
+    local name = "The helicopter pilot"
+    local function back() self:go("place") end
+    local ride = self:pilotRides()
+    if not ride and not self:pilotSells() then return back() end
+    local price = ride and D.ride_price or D.weapons.rocket.price
+    local text
+    if ride then
+        text = waiting and D.talk.pilot_ride_wait or D.talk.pilot_ride
+    else
+        text = waiting and D.talk.pilot_wait or D.talk.pilot_sell
+    end
+    text = text:format(price)
+    if s.scrap < price then text = text .. "\n\nYou have " .. s.scrap .. " scrap. That's not enough yet." end
+    local accept = function()
+        s.scrap = s.scrap - price
+        if ride then return self:leaveFlorida() end
+        s.flags.launcher_sold = true
+        local who = self:giveGear("w", "rocket")
+        self:addLog("New goal: take the rocket launcher to Cape Canaveral.")
+        self:save(true)
+        self:message(name, D.talk.pilot_sold:format(who), { { "Continue", back } }, "maralago_takeoff")
+    end
+    local label = (ride and "Fly" or "Buy") .. " (" .. price .. " scrap)"
+    local decline = waiting and back or function() self:talkPilot(true) end
+    self:message(name, text, {
+        { label, accept, disabled = s.scrap < price },
+        { waiting and "Back" or "Not yet", decline },
+    }, "maralago_pilot")
+end
+
+-- the end of the game: no way back to Florida. The flag stays in the save, so
+-- "Continue" shows the last screen again and a sequel can pick up from it.
+function E:leaveFlorida()
+    self.s.flags.left_florida = true
+    self:save(true)
+    self:message("Out of Florida", D.ending, { { "Continue", function() self:go("ending") end } }, "escape")
+end
+
+function E:toTitle()
+    self._has_save = nil
+    self:useMap("world")
+    self:go("title")
+end
+
+function E:startFight(id)
+    local f = D.fights[id]
+    self:startCombat({ groups = f.groups, title = f.title, intro = f.intro, fight = id, boss = f.boss,
+                       backdrop = f.backdrop or "interior" })
 end
 
 function E:doAction(act)
@@ -614,6 +747,8 @@ function E:doAction(act)
         self:go("shop")
     elseif kind == "talk" then
         self:talk(arg)
+    elseif kind == "pilot" then
+        self:talkPilot()
     elseif kind == "fight" then
         if arg == "canaveral" and not s.keys.keycard then
             self:message("Cape Canaveral",
@@ -621,9 +756,16 @@ function E:doAction(act)
                 { { "Back", function() self:go("place") end } }, "rocket")
             return
         end
-        local f = D.fights[arg]
-        self:startCombat({ groups = f.groups, title = f.title, intro = f.intro, fight = arg, boss = f.boss,
-                           backdrop = f.backdrop or "interior" })
+        if arg == "canaveral" and not self:hasPierce() then
+            local hint = "Maybe Captain Ortega in Tampa has heard of something stronger."
+            if s.flags.password then hint = "You need the rocket launcher from Mar-a-Lago." end
+            self:message("Cape Canaveral",
+                "The keycard works, and the blast door opens a hand's width. Behind it stands a robot as tall as a house, plated like a bank vault. Old bullet marks cover its chest. None of them went through.\n\nNothing you carry will scratch it. " .. hint,
+                { { "Back", function() self:go("place") end },
+                  { "Go in anyway", function() self:startFight("canaveral") end } }, "rocket")
+            return
+        end
+        self:startFight(arg)
     elseif kind == "loot" then
         local l = D.loot[arg]
         s.scrap = s.scrap + (l.scrap or 0)
@@ -651,12 +793,29 @@ function E:talk(who)
     local s = self.s
     local text
     local id = self.place
+    local def = self:placeDef(id)
+    local function back() self:go("place") end
     if who == "captain" then
-        if s.flags.canaveral_done then
+        if s.keys.keycard and not s.flags.password then
+            -- first report after Orlando: the rumor, then the password
+            s.flags.password = true
+            s.known.canaveral = true
+            s.known.maralago = true
+            self:addLog("New goal: get the rocket launcher from Mar-a-Lago on Palm Beach.")
+            self:message(def.name, D.talk.captain_rumor, { { "Go on", function()
+                self:message(def.name, D.talk.captain_password, { { "OK", back } }, def.scene)
+            end } }, def.scene)
+            return
+        elseif s.flags.canaveral_done then
             text = D.talk.captain_done
         elseif s.keys.keycard then
-            text = D.talk.captain_key
-            s.known.canaveral = true
+            if self:hasPierce() then
+                text = D.talk.captain_key
+            elseif s.flags.drumpf_done then
+                text = D.talk.captain_buy
+            else
+                text = D.talk.captain_drumpf
+            end
         elseif s.flags.quest then
             text = D.talk.captain_wait
         else
@@ -668,10 +827,10 @@ function E:talk(who)
         end
     else
         text = D.talk[who] or "They have nothing to say."
+        if who == "steward" and not s.flags.drumpf_done then text = D.talk.steward_drumpf end
         for _, p in ipairs(D.talk_reveals[who] or {}) do s.known[p] = true end
     end
-    local def = self:placeDef(id)
-    self:message(def.name, text, { { "OK", function() self:go("place") end } }, def.scene)
+    self:message(def.name, text, { { "OK", back } }, self:placeScene(id))
 end
 
 ------------------------------------------------------------------------
@@ -843,20 +1002,27 @@ function E:nearestGroup()
     return best
 end
 
-function E:autoOrders()
+function E:canHurt(w, g) return w.pierce or not g.e.hull end
+
+-- attack order for ranger i, or cover when nothing left can be hurt
+function E:defaultOrder(i)
     local c = self.combat
-    local ng = self:nearestGroup()
-    for i, r in ipairs(self.s.party) do
-        local w = self:weapon(r)
-        -- shooters pick the nearest group they can reach, melee fighters the nearest
-        local target = ng
-        if not w.melee then
-            for gi, g in ipairs(c.groups) do
-                if self:groupAlive(g) > 0 and g.dist <= w.range then target = gi break end
-            end
+    local w = self:weapon(self.s.party[i])
+    -- shooters pick the first group they can reach, melee fighters the nearest
+    local target, near
+    for gi, g in ipairs(c.groups) do
+        if self:groupAlive(g) > 0 and self:canHurt(w, g) then
+            if not near or g.dist < c.groups[near].dist then near = gi end
+            if not target and not w.melee and g.dist <= w.range then target = gi end
         end
-        c.orders[i] = { kind = "attack", g = target or 1 }
     end
+    target = target or near
+    if not target then return { kind = "defend" } end
+    return { kind = "attack", g = target }
+end
+
+function E:autoOrders()
+    for i in ipairs(self.s.party) do self.combat.orders[i] = self:defaultOrder(i) end
 end
 
 function E:orderChoices()
@@ -900,6 +1066,9 @@ end
 
 function E:clog(msg) table.insert(self.combat.log, msg) end
 
+-- "the Rad Rats", but plain "Donald Drumpf" for named characters
+function E:theGroup(g) return (g.e.unique and "" or "the ") .. self:groupName(g) end
+
 function E:rangerAttack(i, gi)
     local s, c = self.s, self.combat
     local r, t = self:ranger(i)
@@ -922,11 +1091,11 @@ function E:rangerAttack(i, gi)
         end
     end
     if w.melee and g.dist > 10 then
-        self:clog(t.short .. " waits for the " .. self:groupName(g) .. " to close in.")
+        self:clog(t.short .. " waits for " .. self:theGroup(g) .. " to close in.")
         return
     end
     if not w.melee and g.dist > w.range then
-        self:clog(t.short .. ": the " .. self:groupName(g) .. " are out of range.")
+        self:clog(t.short .. ": " .. self:theGroup(g) .. (self:groupAlive(g) > 1 and " are" or " is") .. " out of range.")
         return
     end
     if not w.melee then s.ammo = s.ammo - shots end
@@ -940,13 +1109,21 @@ function E:rangerAttack(i, gi)
         if math.random(1, 100) <= chance then
             local dmg = roll(w.dmg)
             if w.close and g.dist <= 20 then dmg = dmg + roll({ 1, w.close, 0 }) end
+            local blocked = not self:canHurt(w, g)
+            if blocked then
+                dmg = 0
+            elseif g.e.plate and not w.pierce then
+                dmg = max(1, dmg - g.e.plate)
+            end
             g.hp[target] = g.hp[target] - dmg
             if g.hp[target] <= 0 then
                 g.hp[target] = 0
                 c.xp = c.xp + g.e.xp
                 c.scrap = c.scrap + rnd(g.e.scrap[1], g.e.scrap[2])
                 if g.e.ammo then c.ammo = c.ammo + rnd(g.e.ammo[1], g.e.ammo[2]) end
-                table.insert(results, dmg .. ", kills it")
+                table.insert(results, dmg .. ", " .. (g.e.defeat or "kills it"))
+            elseif blocked then
+                table.insert(results, "bounces off")
             else
                 table.insert(results, "hit " .. dmg)
             end
@@ -955,7 +1132,7 @@ function E:rangerAttack(i, gi)
         end
     end
     local verb = w.melee and (w == D.weapons.fists and "punches" or "swings at") or "fires at"
-    self:clog(t.short .. " " .. verb .. " a " .. g.e.name .. ": " .. table.concat(results, ", ") .. ".")
+    self:clog(t.short .. " " .. verb .. " " .. (g.e.unique and "" or (g.e.name:find("^[AEIOU]") and "an " or "a ")) .. g.e.name .. ": " .. table.concat(results, ", ") .. ".")
 end
 
 function E:enemyPhase()
@@ -976,6 +1153,7 @@ function E:enemyPhase()
                     local chance = clamp(g.e.hit - ac * 5, 5, 95)
                     if math.random(1, 100) <= chance then
                         local dmg = roll(g.e.dmg)
+                        if g.e.heavy then dmg = max(1, dmg - g.e.heavy * self:armor(r).ac) end
                         r.hp = r.hp - dmg
                         hits = hits + 1
                         dmg_by[t.short] = (dmg_by[t.short] or 0) + dmg
@@ -1001,6 +1179,16 @@ function E:enemyPhase()
                 end
                 self:clog(line .. ".")
             end
+            -- repair drones patch up an armored machine
+            if g.e.repairs then
+                for _, big in ipairs(c.groups) do
+                    if big.e.hull and self:groupAlive(big) > 0 and big.hp[1] < big.e.hp then
+                        local fix = min(big.e.hp - big.hp[1], n * g.e.repairs)
+                        big.hp[1] = big.hp[1] + fix
+                        self:clog("The " .. self:groupName(g) .. " patch " .. self:theGroup(big) .. " (+" .. fix .. ").")
+                    end
+                end
+            end
             -- movement
             local old = g.dist
             if not g.e.ranged then
@@ -1025,12 +1213,11 @@ function E:cleanupGroups()
         end
     end
     c.groups = keep
-    local ng = self:nearestGroup()
     for i, o in ipairs(c.orders) do
-        if o.kind == "attack" then
-            o.g = remap[o.g] or ng or 1
-        elseif o.kind == "medkit" and self.s.medkits <= 0 then
-            c.orders[i] = { kind = "attack", g = ng or 1 }
+        if o.kind == "attack" and remap[o.g] then
+            o.g = remap[o.g]
+        elseif o.kind == "attack" or (o.kind == "medkit" and self.s.medkits <= 0) then
+            c.orders[i] = self:defaultOrder(i)
         end
     end
 end
@@ -1156,7 +1343,7 @@ function E:winCombat()
         s.flags[fight .. "_done"] = true
         local rw = D.rewards[fight]
         local pd = self.place and self:placeDef(self.place)
-        scene = pd and pd.scene
+        scene = pd and self:placeScene(self.place)
         if rw then
             table.insert(lines, "")
             table.insert(lines, rw.text)
@@ -1182,6 +1369,12 @@ function E:winCombat()
             end
         end
         after = function() self:go("place") end
+        if fight == "orlando" then
+            self:addLog("New goal: report to Captain Ortega in Tampa.")
+        elseif fight == "drumpf" then
+            self:addLog("New goal: buy the helicopter pilot's rocket launcher.")
+            after = function() self:talkPilot() end
+        end
         if fight == "canaveral" then
             after = function()
                 self:message("Victory", D.victory, { { "Keep exploring", function() self:go("place") end } }, "rocket")
@@ -1235,6 +1428,8 @@ function E:key(dir)
             self:leaveCity()
         elseif self.screen == "map" or self.screen == "title" then
             self:quit()
+        elseif self.screen == "ending" then
+            self:toTitle()
         elseif self.screen == "place" then
             self:leavePlace()
         elseif self.screen == "shop" then
@@ -1276,15 +1471,44 @@ function E:addHit(x, y, w, h, fn, label)
     table.insert(self.buttons, { x = x, y = y, w = w, h = h, fn = fn, label = label })
 end
 
+-- button captions are shouted in the weathered display font
+local function shout(str)
+    str = str:upper()
+    str = str:gsub("ä", "Ä")
+    str = str:gsub("ö", "Ö")
+    str = str:gsub("ü", "Ü")
+    str = str:gsub(" ", "  ")   -- the display font has a very narrow space
+    return str
+end
+
+function E:btnRadius(w, h)
+    return max(4, min(floor(h * 0.24), floor(self.u * 0.017)))
+end
+
+-- caption size that fits a button of width w
+function E:btnFont(g, w, h, label)
+    local avail = w - floor(self.pad * 0.8)
+    local px = floor(self.f.n * 1.2)
+    local tw = g:textWidth(shout(label), px, false, "display")
+    if tw > avail then px = max(floor(self.f.s * 0.8), floor(px * avail / tw)) end
+    return px
+end
+
 function E:button(g, x, y, w, h, label, fn, opts)
     opts = opts or {}
     local dark = opts.dark
     local disabled = opts.disabled
-    g:rect(x, y, w, h, dark and 1 or 0)
-    g:border(x, y, w, h, self.bw, disabled and 0.45 or 1)
-    local px = opts.font or self.f.n
-    g:text(label, x + self.pad / 2, y + floor((h - px) / 2), px,
-        { bold = opts.bold ~= false, color = dark and 0 or (disabled and 0.45 or 1), w = w - self.pad, align = opts.align or "center", maxw = w - self.pad })
+    local r = self:btnRadius(w, h)
+    g:rect(x, y, w, h, dark and 1 or 0, r)
+    g:border(x, y, w, h, self.bw, disabled and 0.45 or 1, r)
+    if label ~= "" then
+        local txt = shout(label)
+        local avail = w - floor(self.pad * 0.8)
+        local px = opts.font or self:btnFont(g, w, h, label)
+        g:text(txt, x + floor((w - avail) / 2), y + floor((h - px) / 2), px,
+            { font = "display", color = dark and 0 or (disabled and 0.45 or 1), w = avail,
+              align = opts.align or "center", maxw = avail })
+    end
     if not disabled then self:addHit(x, y, w, h, fn, opts.id or label) end
 end
 
@@ -1293,8 +1517,13 @@ function E:buttonRow(g, y, h, items)
     local pad = self.pad
     local n = #items
     local w = floor((g.w - pad * (n + 1)) / n)
+    local px                    -- one caption size for the whole row
+    for _, it in ipairs(items) do
+        local p = self:btnFont(g, w, h, it[1])
+        if not px or p < px then px = p end
+    end
     for i, it in ipairs(items) do
-        self:button(g, pad + (i - 1) * (w + pad), y, w, h, it[1], it[2], { dark = it.dark, disabled = it.disabled })
+        self:button(g, pad + (i - 1) * (w + pad), y, w, h, it[1], it[2], { dark = it.dark, disabled = it.disabled, font = px })
     end
 end
 
@@ -1322,6 +1551,10 @@ end
 -- screens
 ------------------------------------------------------------------------
 function E:draw(g)
+    if self.screen ~= "title" and self.title_drawn then
+        TI.clear()                          -- free the poster once we are in the game
+        self.title_drawn = nil
+    end
     self.buttons = {}
     self.anim_rect = nil
     self:fonts(g)
@@ -1366,30 +1599,25 @@ function E:drawFlorida(g, x0, y0, w, h, mode)
 end
 
 function E:draw_title(g)
-    local f, pad = self.f, self.pad
-    g:rect(0, 0, g.w, g.h, 0.12)
-    local by = g.h - pad - floor(self.u * 0.075)
+    local pad = self.pad
+    g:rect(0, 0, g.w, g.h, 0)
     local bh = floor(self.u * 0.075)
-    local th = floor(f.t * 1.2)
-    local mapy = pad * 2 + th + f.n * 2
-    local maph = by - pad * 3 - mapy - bh
-    local ox, oy, ts = self:drawFlorida(g, pad, mapy, g.w - 2 * pad, maph, "title")
-    for id, p in pairs(M.locations) do
-        local cx = ox + (p.x - 0.5) * ts
-        local cy = oy + (p.y - 0.5) * ts
-        g:circle(cx, cy, max(2, ts * 0.7), 0)
-        g:circle(cx, cy, max(1, ts * 0.35), 1)
-    end
-    g:text(D.TITLE, 0, pad * 2, f.t, { bold = true, w = g.w, align = "center" })
-    g:text(D.SUBTITLE, 0, pad * 2 + th, f.n, { w = g.w, align = "center" })
+    local by = g.h - pad - bh               -- New game / Quit
+    local sy = by - pad - bh                -- Start
+    local ph = sy - pad                     -- poster above the buttons
+    local cv = TI.poster(g, g.w, ph, D.TITLE_WORD1, D.TITLE_WORD2, D.SUBTITLE:upper())
+    g:pixels(cv, 0, 0, 1)
+    g:rect(0, ph, g.w, max(1, floor(self.bw / 2)), 1)
+    self.title_drawn = true
     if self._has_save == nil then self._has_save = self:hasSave() end
-    local has = self._has_save
-    local bw = floor((g.w - 3 * pad) / 2)
-    self:button(g, pad, by - bh - pad, bw, bh, "New game", function() self:newGame() end, { dark = not has })
-    self:button(g, pad * 2 + bw, by - bh - pad, bw, bh, "Continue", function()
-        if not self:load() then self:newGame() end
-    end, { dark = has, disabled = not has })
-    self:button(g, pad, by, g.w - 2 * pad, bh, "Quit", function() self:quit() end)
+    -- Start carries on with the saved game, or begins a new one
+    self:button(g, pad, sy, g.w - 2 * pad, bh, "Start", function()
+        if not (self._has_save and self:load()) then self:newGame() end
+    end, { dark = true })
+    self:buttonRow(g, by, bh, {
+        { "New game", function() self:newGame() end },
+        { "Quit", function() self:quit() end },
+    })
 end
 
 function E:draw_message(g)
@@ -1415,6 +1643,24 @@ function E:draw_message(g)
         table.insert(items, { b[1], b[2], dark = (#items == 0 and not b.disabled), disabled = b.disabled })
     end
     if #items > 0 then self:buttonRow(g, by, bh, items) end
+end
+
+function E:draw_ending(g)
+    local f, pad = self.f, self.pad
+    g:rect(0, 0, g.w, g.h, 0)
+    local bh = floor(self.u * 0.075)
+    local by = g.h - pad - bh
+    local sh = floor(self.u * 0.3)
+    local y = max(pad, floor((by - sh - f.t * 2 - f.n * 3) / 2))
+    A.scene(g, "escape", pad, y, g.w - 2 * pad, sh, self.anim_tick)
+    self:markAnim(pad, y, g.w - 2 * pad, sh)
+    y = y + sh + floor(f.t * 0.7)
+    g:text("To be continued...", 0, y, f.t, { bold = true, w = g.w, align = "center", maxw = g.w - 2 * pad })
+    g:text(D.TITLE, 0, y + floor(f.t * 1.5), f.n, { w = g.w, align = "center", color = 0.7 })
+    self:buttonRow(g, by, bh, {
+        { "Title screen", function() self:toTitle() end, dark = true },
+        { "Quit", function() self:quit() end },
+    })
 end
 
 function E:draw_gameover(g) self:draw_message(g) end
@@ -1517,7 +1763,9 @@ function E:draw_map(g)
             end
         end
     end
-    A.party_icon(g, mx + hc * ts, my + hr * ts, ts)
+    local alive = {}
+    for i, r in ipairs(s.party) do alive[i] = r.hp > 0 end
+    A.team_icon(g, mx + hc * ts, my + hr * ts, ts, alive)
     for _, l in ipairs(labels) do
         local tw = g:textWidth(l[1], f.s, true)
         local lx = clamp(l[2] - tw / 2, mx + 2, mx + mw - tw - 6)
@@ -1616,30 +1864,48 @@ function E:draw_party(g)
     for i, r in ipairs(s.party) do
         local t = D.party[i]
         local y = hb + pad + (i - 1) * ph
-        g:border(pad, y, g.w - 2 * pad, ph - pad / 2, self.bw, 1)
-        local x = pad * 2
+        local card_h = ph - pad / 2
+        g:border(pad, y, g.w - 2 * pad, card_h, self.bw, 1)
+        -- silhouette portrait on the left (sharp, screen resolution)
+        local inset = self.bw + 2
+        local sh = floor(card_h - 2 * inset)
+        local sw = floor(sh * 100 / 140)
+        local sx, sy = pad + inset, y + inset
+        g:pixels(TM.portrait(i, sw, sh), sx, sy, 1)
+        if r.hp <= 0 then
+            g:rect(sx, sy + sh - f.s - 6, sw, f.s + 6, 1)
+            g:text("DOWN", sx, sy + sh - f.s - 3, f.s, { bold = true, color = 0, w = sw, align = "center" })
+        end
+        -- details on the right
+        local x = sx + sw + pad
+        local cw = g.w - x - 2 * pad
         local ly = y + pad / 2
-        g:text(t.name .. "  ·  " .. t.role, x, ly, f.n, { bold = true, maxw = g.w * 0.62 })
         local lvl = "Level " .. r.level
         local lw = g:textWidth(lvl, f.s, true)
-        g:text(lvl, g.w - pad * 2 - lw, ly, f.s, { bold = true })
-        ly = ly + f.n + 2
+        g:text(t.name, x, ly, f.n, { bold = true, maxw = cw - lw - pad })
+        g:text(lvl, g.w - pad * 2 - lw, ly + floor((f.n - f.s) / 2), f.s, { bold = true })
+        ly = ly + f.n + 1
+        g:text(t.role, x, ly, f.s, { color = 0.6, maxw = cw })
+        ly = ly + f.s + 3
         local w, a = self:weapon(r), self:armor(r)
-        local hpbw = floor(g.w * 0.3)
+        local hpbw = floor(cw * 0.32)
         if r.hp > 0 then
             self:hpBar(g, x, ly + 2, hpbw, f.s - 4, r.hp, r.maxhp)
         else
             g:text("DOWN", x, ly, f.s, { bold = true })
         end
-        g:text("HP " .. r.hp .. "/" .. r.maxhp .. "   Skill " .. r.skill .. "%   XP " .. r.xp .. "/" .. self:xpNext(r.level),
-            x + hpbw + pad, ly, f.s, { maxw = g.w - x - hpbw - 3 * pad })
+        g:text(r.hp .. "/" .. r.maxhp .. " HP   Skill " .. r.skill .. "%   XP " .. r.xp .. "/" .. self:xpNext(r.level),
+            x + hpbw + pad / 2, ly, f.s, { maxw = cw - hpbw - pad / 2 })
         ly = ly + f.s + 2
         local wtxt = w.name .. " (" .. dice_str(w.dmg) .. ((w.shots or 1) > 1 and (" x" .. w.shots) or "") ..
-            (w.melee and ", melee" or (", " .. w.range .. " ft")) .. ")   " .. a.name .. " (AC " .. a.ac .. ")"
-        g:text(wtxt, x, ly, f.s, { maxw = g.w - 4 * pad })
+            (w.melee and ", melee" or (", " .. w.range .. " ft")) .. ")"
+        g:text(wtxt, x, ly, f.s, { maxw = cw })
         ly = ly + f.s + 2
-        if ly + f.s <= y + ph - pad / 2 then
-            g:text(t.bio, x, ly, f.s, { maxw = g.w - 4 * pad, color = 0.65 })
+        g:text(a.name .. " (AC " .. a.ac .. ")", x, ly, f.s, { maxw = cw })
+        ly = ly + f.s + 3
+        local room = y + card_h - inset - ly
+        if room >= f.s then
+            g:textbox(t.bio, x, ly, cw, f.s, { maxh = room })
         end
     end
     self:statusLine(g, status_y)
@@ -1658,16 +1924,12 @@ function E:draw_place(g)
     local hb = self:header(g, p.name, self:inCity() and self.m.name or p.label)
     local y = hb + pad
     local sh = floor(self.u * 0.25)
-    A.scene(g, p.scene, pad, y, g.w - 2 * pad, sh, self.anim_tick)
+    A.scene(g, self:placeScene(id), pad, y, g.w - 2 * pad, sh, self.anim_tick)
     self:markAnim(pad, y, g.w - 2 * pad, sh)
     y = y + sh + pad
-    local desc = p.desc
-    if p.desc_done and self:placeDone(id) then desc = p.desc_done end
+    local desc = self:placeDesc(id)
     local bh = floor(self.u * 0.072)
-    local acts = {}
-    for _, a in ipairs(p.actions) do
-        if not (a[3] and s.flags[a[3]]) then table.insert(acts, a) end
-    end
+    local acts = self:placeActions(id)
     local status_y = g.h - pad - 2 * f.s - 4
     local list_h = (#acts + 1) * (bh + pad)
     local msg_h = self.place_msg and (f.s + pad) or 0

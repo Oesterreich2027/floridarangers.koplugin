@@ -5,6 +5,8 @@ local D = {}
 
 D.TITLE = "Florida Rangers"
 D.SUBTITLE = "Ruins of the Sunshine State"
+D.TITLE_WORD1 = "FLORIDA"
+D.TITLE_WORD2 = "RANGERS"
 
 ------------------------------------------------------------------------
 -- Terrain
@@ -40,6 +42,9 @@ D.weapons = {
     shotgun  = { name = "Pump Shotgun",  dmg = { 3, 6, 0 }, range = 30, shots = 1, acc = 5, close = 4, price = 90 },
     rifle    = { name = "Hunting Rifle", dmg = { 2, 8, 2 }, range = 120, shots = 1, acc = 10, price = 120 },
     assault  = { name = "Assault Rifle", dmg = { 2, 6, 1 }, range = 80, shots = 3, acc = 0, price = 260 },
+    -- pierce = ignores plating and hulls. Never in a shop: the helicopter pilot sells it.
+    -- The engine sets the price: twice the most expensive other weapon.
+    rocket   = { name = "Rocket Launcher", dmg = { 6, 8, 8 }, range = 120, shots = 1, acc = 15, pierce = true },
 }
 
 D.armors = {
@@ -75,6 +80,11 @@ D.start = { scrap = 40, ammo = 40, medkits = 3 }
 ------------------------------------------------------------------------
 -- hit = base to-hit %, ac = armor class, n = {min,max}, speed = ft/round
 -- ranged enemies shoot from up to `range` ft, melee ones must close to 10 ft
+-- plate = damage every hit loses to armor plating (at least 1 gets through)
+-- hull = only weapons with `pierce` do any damage
+-- heavy = attacks lose this much damage per point of the target's armor class
+-- repairs = HP each of these gives back per round to a living `hull` enemy
+-- unique = a named character (no "a"/"the"); defeat = text instead of "kills it"
 D.enemies = {
     rats      = { name = "Rad Rat", plural = "Rad Rats", sprite = "rat",
                   hp = 4, hit = 45, dmg = { 1, 4, 0 }, ac = 0, xp = 5, n = { 3, 7 }, speed = 30, scrap = { 0, 1 } },
@@ -106,18 +116,28 @@ D.enemies = {
                   speed = 10, scrap = { 10, 25 }, ammo = { 2, 8 } },
     -- quest / boss enemies
     animatronics = { name = "Park Animatronic", plural = "Park Animatronics", sprite = "robot",
-                  hp = 26, hit = 55, dmg = { 2, 6, 2 }, ac = 3, xp = 60, n = { 3, 3 }, speed = 10, scrap = { 8, 16 } },
+                  hp = 36, hit = 85, dmg = { 2, 8, 15 }, ac = 3, xp = 90, n = { 3, 3 }, speed = 10, scrap = { 8, 16 },
+                  plate = 5, heavy = 4 },
+    steamboat = { name = "Steamboat Mouse", plural = "Steamboat Mouse", sprite = "steamboat",
+                  hp = 60, hit = 85, dmg = { 2, 8, 16 }, ac = 3, xp = 150, n = { 1, 1 }, speed = 10, scrap = { 20, 30 },
+                  plate = 5, heavy = 4, defeat = "it winds down" },
+    guards    = { name = "Estate Guard", plural = "Estate Guards", sprite = "gunman",
+                  hp = 30, hit = 62, dmg = { 2, 6, 5 }, ac = 2, xp = 60, n = { 4, 4 }, ranged = true, range = 80,
+                  speed = 10, scrap = { 10, 20 }, ammo = { 2, 8 }, defeat = "he surrenders" },
+    drumpf    = { name = "Donald Drumpf", plural = "Donald Drumpf", sprite = "gunman",
+                  hp = 170, hit = 80, dmg = { 3, 8, 14 }, ac = 3, xp = 450, n = { 1, 1 }, ranged = true, range = 80,
+                  speed = 0, scrap = { 80, 120 }, heavy = 4, unique = true, defeat = "he gives up" },
     chief     = { name = "Raider Chief", plural = "Raider Chief", sprite = "gunman",
                   hp = 45, hit = 58, dmg = { 3, 6, 2 }, ac = 2, xp = 120, n = { 1, 1 }, ranged = true, range = 80,
                   speed = 10, scrap = { 40, 60 }, ammo = { 10, 10 } },
     mother    = { name = "Old Mother", plural = "Old Mother", sprite = "gator",
                   hp = 90, hit = 60, dmg = { 3, 8, 2 }, ac = 3, xp = 320, n = { 1, 1 }, speed = 20, scrap = { 0, 0 } },
-    engine    = { name = "Tide Engine", plural = "Tide Engine", sprite = "engine",
-                  hp = 120, hit = 58, dmg = { 3, 6, 2 }, ac = 4, xp = 600, n = { 1, 1 }, ranged = true, range = 120,
-                  speed = 0, scrap = { 0, 0 } },
+    mecha     = { name = "Tesla Mecha", plural = "Tesla Mecha", sprite = "mecha",
+                  hp = 260, hit = 90, dmg = { 4, 8, 21 }, ac = 4, xp = 900, n = { 1, 1 }, ranged = true, range = 120,
+                  speed = 0, scrap = { 0, 0 }, hull = true, heavy = 5, defeat = "it shuts down" },
     repairbots = { name = "Repair Drone", plural = "Repair Drones", sprite = "drone",
-                  hp = 12, hit = 48, dmg = { 2, 4, 0 }, ac = 3, xp = 30, n = { 2, 2 }, ranged = true, range = 80,
-                  speed = 0, scrap = { 4, 8 } },
+                  hp = 24, hit = 60, dmg = { 2, 6, 4 }, ac = 3, xp = 40, n = { 4, 4 }, ranged = true, range = 80,
+                  speed = 0, scrap = { 4, 8 }, repairs = 6 },
 }
 
 -- Random encounter tables: { enemy id, weight, minimum danger tier }
@@ -161,8 +181,8 @@ D.places = {
     },
     orlando = {
         name = "Orlando Ruins", label = "Orlando", scene = "city",
-        desc = "Hotel towers lean over a dead theme-park district. Somewhere inside, old machines still walk their patrol routes.",
-        desc_done = "The park district is quiet now. The animatronics lie where they fell.",
+        desc = "Hotel towers lean over a dead theme-park district. Somewhere inside, old machines still walk their patrol routes. Scavengers warn that they wear steel plating and hit like trucks: bring Kevlar or better, and something heavier than a pistol.",
+        desc_done = "The park district is quiet now. The Steamboat Mouse sits slumped over its ship's wheel.",
         actions = {
             { "Search the park district", "fight:orlando", "orlando_done" },
         },
@@ -170,7 +190,7 @@ D.places = {
     canaveral = {
         name = "Cape Canaveral", label = "Canaveral", scene = "rocket",
         desc = "Launch towers rise from the marsh. The jamming signal is so strong here that your radio only hisses. A blast door with a card reader guards the control bunker.",
-        desc_done = "The Tide Engine is silent. For the first time in years, the radio carries voices from every corner of Florida.",
+        desc_done = "The giant mecha lies face down in the bunker. For the first time in years, the radio carries voices from every corner of Florida.",
         actions = {
             { "Enter the control bunker", "fight:canaveral", "canaveral_done" },
         },
@@ -246,10 +266,12 @@ D.places = {
 
 -- Scripted fights: groups = { {enemy, count, distance}, ... }
 D.fights = {
-    orlando = { backdrop = "interior", title = "Park Animatronics", groups = { { "animatronics", 3, 30 }, { "drones", 2, 60 } },
-                intro = "Music crackles from a speaker as three costumed machines lurch out of a ride entrance, scrap drones circling overhead." },
-    canaveral = { backdrop = "interior", title = "The Tide Engine", groups = { { "engine", 1, 60 }, { "repairbots", 2, 40 } }, boss = true,
-                  intro = "The blast door slides open. Inside, a towering machine of pumps and antennas wakes up. Repair drones swarm out of the walls." },
+    orlando = { backdrop = "interior", title = "The Steamboat Mouse", groups = { { "steamboat", 1, 30 }, { "animatronics", 2, 30 }, { "drones", 3, 60 } }, boss = true,
+                intro = "A steam whistle toots a cheerful tune. Out of an old riverboat ride rolls the park's first star: a black-and-white mouse from 1928 in a little captain's hat, steel plates under the paint, one hand on a ship's wheel. It grins, and two more machines lurch out behind it." },
+    drumpf = { backdrop = "interior", title = "Donald Drumpf", groups = { { "drumpf", 1, 50 }, { "guards", 4, 40 } }, boss = true,
+               intro = "Donald Drumpf steps onto the ballroom stage in a very long tie, swinging a golden golf club. 'Nobody has a better launcher than me. Nobody! Guards!'" },
+    canaveral = { backdrop = "interior", title = "The Tesla Mecha", groups = { { "mecha", 1, 60 }, { "repairbots", 4, 40 } }, boss = true,
+                  intro = "The blast door slides open. Inside, a robot as tall as a house gets to its feet: a Tesla factory mecha, plated like a bank vault, with a jamming antenna on its back. Its blank face lights up. 'FULL SELF-DEFENSE ENGAGED.' Repair drones swarm out of the walls." },
     tallahassee = { backdrop = "interior", title = "Gun Runners", groups = { { "gunrunners", 3, 50 }, { "drones", 2, 70 } },
                     intro = "The vault guards spot you first. Shots ring out across the rotunda." },
     daytona = { backdrop = "road", title = "Speedway Gang", groups = { { "raiders", 5, 40 }, { "chief", 1, 70 } },
@@ -267,7 +289,9 @@ D.loot = {
 -- Rewards after scripted fights
 D.rewards = {
     orlando = { scrap = 60, ammo = 20, key = "keycard",
-                text = "In the guts of a fallen animatronic you find a launch-complex keycard, still in its plastic sleeve. The Captain will want to hear about this." },
+                text = "The Steamboat Mouse whistles one last bar, slower and slower, and stops. In its chest, behind the springs, you find a launch-complex keycard, still in its plastic sleeve. The Captain will want to hear about this." },
+    drumpf = { scrap = 200, ammo = 20,
+               text = "Drumpf throws his golf club into the pool, announces that he actually won, and drives off in a golf cart. His guards take off their earpieces and go home." },
     tallahassee = { scrap = 150, armor = "kevlar",
                     text = "The vault holds crates of scrap and a Kevlar vest in good shape." },
     daytona = { scrap = 100, ammo = 40, weapon = "rifle",
@@ -281,9 +305,20 @@ D.rewards = {
 ------------------------------------------------------------------------
 D.talk = {
     captain_first = "Captain Ortega looks up from a crackling radio. 'Rangers. For three months something at Cape Canaveral has jammed every channel we have. Raiders get bolder every week because they know we can't call for help.\n\nGo east and shut it down. Scouts say the bunker is sealed, and you'll need a keycard. Try the old park district in Orlando: the launch company ran a show there before the fall.'",
-    captain_wait = "'Orlando first. Find a keycard for that bunker. And don't get yourselves eaten.'",
-    captain_key = "Ortega turns the keycard over in her hands. 'That's it. Take the Beachline east to the Cape. Whatever's in that bunker, end it.'",
+    captain_wait = "'Orlando first. Find a keycard for that bunker. They say the old Steamboat Mouse still runs the place, whistling. Those park machines are plated in steel, so pistols and leather jackets won't do. Gear up before you go in.'",
+    -- after Orlando: rumors, then the password (two pages)
+    captain_rumor = "Ortega turns the keycard over in her hands. 'You beat the Steamboat Mouse? Good work, Rangers. But our scouts got a look through the bunker vents at the Cape. There's a robot in there as tall as a house, an old Tesla mecha, and it's what's jamming us. It's plated like a bank vault. Rifles won't scratch it.'\n\nThe radio operator leans in. 'There's a rumor going around headquarters, Captain. Somebody on Palm Beach is sitting on a rocket launcher. A real one, still in its crate.'",
+    captain_password = "Ortega lowers her voice. 'It's at Mar-a-Lago. A man named Donald Drumpf has locked himself in there with his own guards, and he doesn't share. Nobody gets past the gate without the secret password.'\n\nShe writes one word on a scrap of paper, shows it to you, and burns it: COVFEFE.\n\n'Get in, deal with Drumpf, and get that launcher. Bring scrap. It won't be cheap.'",
+    captain_drumpf = "'The launcher is at Mar-a-Lago, on Palm Beach. The password at the gate is COVFEFE. Drumpf won't give it up without a fight, so go in with good armor.'",
+    captain_buy = "Ortega laughs until she has to sit down. 'He left in a golf cart? Then go back and buy that rocket launcher from his pilot before somebody else does. Don't go near the Cape without it.'",
+    captain_key = "Ortega whistles at the rocket launcher. 'That's it. Take the Beachline east to the Cape. Shoot down the repair drones or they'll patch that robot up faster than you can break it. End it.'",
     captain_done = "Ortega is grinning, headphones on. 'I can hear Pensacola, Miami, even Key West. You did it, Rangers. Florida can talk again.'",
+    -- the helicopter pilot at Mar-a-Lago (%d = price)
+    pilot_sell = "The door of the helicopter opens. The pilot climbs out and waves at you with both arms.\n\n'You beat him? Finally! He hasn't paid me since the storms. Listen, I'm flying out of here, and I've got a rocket launcher in the back that's too heavy to take along. A real one, still in its crate. %d scrap and it's yours.'",
+    pilot_wait = "The pilot leans against the helicopter. 'I need the scrap for fuel, so I'm not going anywhere until I've sold it. Come back when you're ready. %d scrap.'",
+    pilot_sold = "%s takes the Rocket Launcher.\n\nThe pilot counts the scrap twice, grins and climbs back in. 'Pleasure doing business, Rangers. Give them hell!'\n\nThe rotor spins up, the palms bend, and the helicopter rises over the mansion and disappears out over the Atlantic.",
+    pilot_ride = "The helicopter is back on the lawn, and the pilot waves you over. 'Rangers! I heard you on the radio. Everybody did. The whole coast is talking again, thanks to you.'\n\nThe pilot taps a folded map. 'And I heard something else out there. A signal, from far outside Florida. I'm going to see who's sending it. I've got four empty seats. %d scrap for the fuel, and you're coming along.'",
+    pilot_ride_wait = "'No rush,' the pilot says. 'The signal's been repeating for days. %d scrap and we fly. I'll be right here.'",
     archivist = "The archivist pushes up her glasses. 'Rumors? A lighthouse keeper at Key West hoards supplies for rangers. Gun runners have taken the capitol vault in Tallahassee. And down in the Everglades the gator cult worships something they call Old Mother. Don't go there unprepared.'",
     harbormaster = "'Speedway gang in Daytona is robbing our caravans. Clear them out and the road south gets a lot safer. Their chief has a nice rifle, I hear.'",
     fixer = "The fixer lowers her sunglasses. 'Want real firepower? I've got assault rifles and riot armor. Want free stuff? The lighthouse at the end of the Keys. Want to die? Visit the Gator Shrine west of here.'",
@@ -292,7 +327,11 @@ D.talk = {
 
 D.intro = "Florida, 2087. The storms came back every year until the cities emptied. Then the power went out for good.\n\nYou command four Florida Rangers out of the Tampa outpost. Your radios have gone silent: something on the east coast is jamming every channel.\n\nTap the map to walk. Towns heal and sell gear. Fights are turn-based: tap a ranger to change their order, then tap FIGHT."
 
-D.victory = "The Tide Engine shudders and goes dark. Static on every radio clears, and voices pour in from all over the peninsula: traders, farmers, other ranger posts.\n\nThis is the end of the demo. The team can keep exploring Florida."
+D.victory = "The last rocket hits the mecha square in the chest. It sways, drops to its knees and crashes to the floor, and the antenna on its back snaps. Static on every radio clears, and voices pour in from all over the peninsula: traders, farmers, other ranger posts.\n\nThis is the end of the demo. The team can keep exploring Florida."
+
+D.ride_price = 1000
+
+D.ending = "The rangers climb aboard. Mar-a-Lago shrinks to a white dot, then the beaches, then all of Florida: green, drowned and, for the first time in years, full of voices.\n\n'So where are we going?' Vega shouts over the rotor.\n\nThe pilot points at the horizon and turns up the radio. Through the static, a voice repeats four words: 'Rangers. We need you.'"
 
 D.gameover = "The last ranger falls. The swamp takes back the road.\n\nThe Florida Rangers' story ends here... unless you load your last save."
 

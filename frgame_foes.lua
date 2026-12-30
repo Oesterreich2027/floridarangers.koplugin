@@ -78,8 +78,8 @@ function F.backdrop(cv, kind, tick)
     end
     local horizon = 28
     sky(cv, horizon)
-    -- a cloud drifting slowly
-    local cx = (tick * 2) % (cv.w + 24) - 12
+    -- a cloud (static: the sky does not animate)
+    local cx = 14
     cv:ellipse(cx, 7, 7, 2.5, 0.0)
     cv:ellipse(cx + 5, 5, 4, 2.5, 0.0)
     if kind == "swamp" then
@@ -499,29 +499,112 @@ function C.robot(cv, f)
     for x = 28, 36, 2 do cv:pset(x, 13, W) end
 end
 
-function C.engine(cv, f)
-    local p = wob(f, 2)
-    cv:rect(4, 20, 56, 26, pat(0.55, 0.68, "brick"))
-    cv:rect(4, 20, 56, 2, 0.85)
-    for i, x in ipairs({ 8, 50 }) do
-        local h = (i == 1) and p or -p
-        cv:rect(x, 8 + h, 6, 12 - h, 0.7)
-        cv:rect(x - 1, 6 + h, 8, 3, K)
+-- animatronic in the style of the 1928 "Steamboat Willie" cartoon: rubber-hose
+-- limbs, solid black eyes, small boat hat, two-button shorts, no gloves.
+function C.steamboat(cv, f)
+    local b = (f == 1 or f == 2) and 1 or 0
+    local tap = (f % 2 == 0) and 0 or 2
+    -- thin tail
+    cv:line(38, 36, 47, 40, K) cv:line(47, 40, 52, 36 - b, K) cv:line(52, 36 - b, 55, 38, K)
+    -- ship's wheel, turning
+    local wx, wy = 11, 33
+    cv:circle(wx, wy, 8.5, 0.55)
+    cv:circle(wx, wy, 6, 0.12)
+    for k = 0, 3 do
+        local a = k * pi / 4 + f * pi / 16
+        cv:line(wx - 10.5 * cos(a), wy - 10.5 * sin(a), wx + 10.5 * cos(a), wy + 10.5 * sin(a), 0.7)
     end
-    cv:circle(32, 30, 10, 0.85)
-    cv:circle(32, 30, 8, 0.35)
-    local iris = (f == 1 or f == 2) and 4 or 2.5
-    cv:circle(32, 30, iris, K)
-    cv:circle(30, 28, 1.2, W)
-    for _, ax in ipairs({ 20, 44 }) do
-        cv:line(ax, 20, ax + (ax < 32 and -4 or 4), 2, K)
-        cv:circle(ax + (ax < 32 and -4 or 4), 2, 1.5, ((f + ax) % 2 == 0) and W or 0.6)
+    cv:circle(wx, wy, 2, K)
+    cv:rect(9, 43, 5, 5, 0.6)
+    -- legs with steel joints, big shoes
+    cv:rect(28, 38, 2, 6, K) cv:rect(35, 38, 2, 6, K)
+    cv:rect(27, 40, 4, 1, 0.5) cv:rect(34, 40, 4, 1, 0.5)
+    cv:ellipse(26, 45, 5.5, 2.5, 0.3)
+    cv:ellipse(39, 45 - tap / 2, 5.5, 2.5, 0.3)
+    -- body and shorts
+    cv:ellipse(32.5, 29, 6, 6, K)
+    cv:poly({ 26, 31, 39, 31, 40, 39, 33, 38, 25, 39 }, 0.18)
+    cv:circle(30, 34, 1.2, K) cv:circle(35, 34, 1.2, K)
+    -- open chest hatch with a spring
+    cv:rect(30, 25, 5, 4, 0.35) cv:line(30, 28, 34, 25, W)
+    -- arms: one on the wheel, one swinging a wrench-sized fist
+    cv:line(27, 26, 20, 30, K, 2) cv:circle(18, 30, 2.3, K)
+    local ay = ({ 24, 18, 26, 20 })[f + 1]
+    cv:line(38, 26, 46, 28, K, 2) cv:line(46, 28, 51, ay, K, 2)
+    cv:circle(46, 28, 1.6, 0.5)
+    cv:circle(52, ay - 1, 3, K)
+    for k = -1, 1 do cv:line(52, ay - 1, 52 + k * 3, ay - 6, K) end
+    -- ears, one with a riveted patch
+    cv:circle(21, 8 + b, 6.5, K) cv:circle(43, 7 + b, 6.5, K)
+    cv:rect(42, 4 + b, 4, 4, 0.5) cv:pset(42, 4 + b, W) cv:pset(45, 7 + b, W)
+    -- head: black skull, white face, long snout
+    cv:circle(32, 14 + b, 9, K)
+    cv:ellipse(29, 14 + b, 4.3, 5.5, W) cv:ellipse(35, 14 + b, 4.3, 5.5, W)
+    cv:ellipse(32, 18.5 + b, 8.5, 4.5, W)
+    -- tall solid black eyes (blink on the last frame)
+    if f == 3 then
+        cv:rect(28, 13 + b, 3, 1, K) cv:rect(34, 13 + b, 3, 1, K)
+    else
+        cv:ellipse(29.5, 12 + b, 1.4, 3, K) cv:ellipse(35.5, 12 + b, 1.4, 3, K)
     end
-    for x = 8, 56, 8 do cv:rect(x, 42, 4, 2, 0.3) end
-    if f == 2 then
-        cv:poly({ 46, 34, 50, 30, 49, 35, 54, 33 }, W)
-        cv:poly({ 14, 36, 10, 32, 12, 37, 8, 36 }, W)
+    cv:ellipse(32.5, 16 + b, 2.4, 1.4, K)
+    -- grin with a hinged steel jaw
+    cv:line(25, 17 + b, 28, 20 + b, K) cv:line(28, 20 + b, 36, 20 + b, K) cv:line(36, 20 + b, 39, 17 + b, K)
+    if b == 1 then
+        cv:rect(28, 19 + b, 9, 3, K)
+        for x = 29, 35, 2 do cv:pset(x, 20 + b, W) end
     end
+    cv:pset(24, 20 + b, 0.5) cv:pset(41, 20 + b, 0.5)
+    -- little boat hat
+    cv:rect(28, 1 + b, 9, 4, 0.25)
+    cv:rect(27, 4 + b, 11, 2, 0.55)
+    -- whistled notes
+    if f % 2 == 0 then
+        cv:line(58, 6, 58, 12, K) cv:circle(57, 12, 1.5, K) cv:line(58, 6, 61, 7, K)
+    end
+end
+
+-- giant factory robot: white shell, black joints, blank visor, jamming antenna.
+-- Drawn larger than the frame so it towers over the team.
+function C.mecha(cv, f)
+    local arm = wob(f, 1)
+    local charge = f == 2
+    -- jamming antenna on its back
+    cv:line(19, 14, 13, 2, K)
+    for k = 0, 2 do cv:line(11 + k, 3 + k * 3, 17 + k, 2 + k * 3, K) end
+    cv:circle(13, 2, 1.5, f % 2 == 0 and W or 0.6)
+    -- legs
+    for _, x in ipairs({ 22, 34 }) do
+        cv:rect(x, 34, 8, 14, 0.08)
+        cv:rect(x + 5, 34, 3, 14, 0.3)
+        cv:rect(x - 1, 39, 10, 3, K)
+    end
+    cv:rect(24, 31, 16, 4, K)
+    -- torso: broad shoulders, narrow waist, a T on the chest
+    cv:poly({ 17, 13, 47, 13, 42, 32, 22, 32 }, 0.05)
+    cv:poly({ 39, 13, 47, 13, 42, 32, 36, 32 }, 0.28)
+    cv:line(19, 21, 45, 21, 0.55)
+    cv:rect(28, 16, 8, 2, K)
+    cv:rect(31, 17, 2, 7, K)
+    for y = 26, 30, 2 do cv:rect(27, y, 10, 1, 0.6) end
+    -- left arm hangs with an open claw
+    cv:circle(15, 16, 5, 0.12)
+    cv:rect(11, 20, 6, 9, 0.8)
+    cv:rect(9, 28 + arm, 9, 9, 0.08)
+    for k = 0, 2 do cv:rect(9 + k * 3, 37 + arm, 2, 4, K) end
+    -- right arm aims a cannon at the viewer's right
+    cv:circle(49, 16, 5, 0.12)
+    cv:line(50, 19, 52, 25 + arm, 0.8, 5)
+    cv:rect(46, 23 + arm, 13, 7, 0.1)
+    cv:rect(46, 28 + arm, 13, 2, 0.4)
+    cv:rect(58, 24 + arm, 3, 5, K)
+    if charge then cv:poly({ 61, 26 + arm, 64, 21, 63, 26 + arm, 64, 32, 61, 28 + arm }, W) end
+    -- head: smooth white helmet with a blank black visor
+    cv:rect(29, 10, 6, 4, K)
+    cv:ellipse(32, 6, 7, 6.5, 0.05)
+    cv:ellipse(32, 6, 5, 5, K)
+    local scan = ({ -3, -1, 1, 3 })[f + 1]
+    cv:rect(31 + scan, 5, 2, 2, W)
 end
 
 -- people ---------------------------------------------------------------
@@ -536,6 +619,8 @@ local PEOPLE = {
     pirates    = { hat = "tricorn", beard = true, weapon = "cutlass", shirt = pat(0.1, 0.75, "hline"), pants = 0.7 },
     pirateking = { hat = "bigtricorn", beard = true, patch = true, coat = true, weapon = "pistol", shirt = 0.15, pants = 0.75 },
     captain    = { hat = "captain", coat = true, weapon = "pistol", shirt = 0.06, pants = 0.06, coatlv = 0.1 },
+    guards     = { shades = true, suit = true, weapon = "pistol", shirt = 0.85, pants = 0.85 },
+    drumpf     = { hat = "swoop", suit = true, longtie = true, weapon = "golfclub", shirt = 0.78, pants = 0.78 },
     cultists   = { hood = true, weapon = "staff", shirt = 0.72, pants = 0.72 },
     zombies    = { zombie = true, shirt = pat(0.3, 0.5, "noise"), pants = 0.55 },
     cannibals  = { cannibal = true, weapon = "cleaver", hat = "wild", shirt = pat(0.55, 0.7, "noise"), pants = 0.62 },
@@ -566,8 +651,16 @@ function C.person(cv, f, v)
             cv:poly({ 37 + sway, top, 42 + sway, top, 43, 41, 37, 41 }, v.coatlv or 0.85)
             for y = top + 3, 30, 4 do cv:pset(28 + sway, y, 0.4) cv:pset(36 + sway, y, 0.4) end
         end
+        if v.suit then
+            -- white shirt front and a tie (a very long one, if need be)
+            cv:poly({ 29 + sway, top, 35 + sway, top, 32 + sway, top + 9 }, W)
+        end
         cv:rect(26, 31 + crouch, 12, 2, K)
         cv:rect(31, 31 + crouch, 2, 2, 0.3)
+        if v.suit then
+            cv:rect(31 + sway, top, 2, v.longtie and 18 or 8, v.longtie and 0.4 or K)
+            if v.longtie then cv:poly({ 30 + sway, top + 16, 34 + sway, top + 16, 32 + sway, top + 21 }, 0.4) end
+        end
         if v.bandolier then
             cv:line(24 + sway, top, 38, 31, 0.85, 2)
             for t = 0, 4 do cv:pset(26 + t * 3 + sway, top + 2 + t * 3, W) end
@@ -640,6 +733,18 @@ function C.person(cv, f, v)
                 cv:line(41 + sway, top - 12, 39 + sway, top - 12, 0.2)
                 cv:line(51 + sway, top - 12, 53 + sway, top - 12, 0.2)
             end
+        elseif w == "golfclub" then
+            local hx, hy = rx + 5, ry + 1
+            cv:line(rx, ry, hx, hy, v.shirt, 3)
+            cv:circle(hx, hy, 1.5, skin)
+            if f == 2 then
+                cv:line(hx, hy, hx + 13, hy + 9, 0.3, 1.5)
+                cv:rect(hx + 12, hy + 8, 5, 3, 0.15)
+                cv:circle(hx + 18, hy + 3, 1.3, W)
+            else
+                cv:line(hx, hy, hx + 7, hy - 15, 0.3, 1.5)
+                cv:rect(hx + 6, hy - 17, 5, 3, 0.15)
+            end
         elseif w == "bat" then
             local sw = (f == 2) and 1 or 0
             cv:line(rx, ry, rx + 5, ry - 3 + sw * 6, v.shirt, 3)
@@ -711,6 +816,11 @@ function C.person(cv, f, v)
     elseif hat == "cap" then
         cv:ellipse(hx, hy - 4, 5, 2.5, 0.65)
         cv:rect(hx - 8, hy - 3, 6, 1, 0.8)
+    elseif hat == "swoop" then
+        cv:ellipse(hx, hy - 5, 6, 2.8, 0.14)
+        cv:poly({ hx - 6, hy - 6, hx - 5, hy - 9, hx + 4, hy - 9, hx + 9, hy - 5, hx + 4, hy - 4 }, 0.14)
+        cv:line(hx - 4, hy - 7, hx + 6, hy - 6, 0.4)
+        cv:rect(hx - 6, hy - 5, 2, 4, 0.2)
     elseif hat == "tricorn" or hat == "bigtricorn" then
         local s = hat == "bigtricorn" and 2 or 0
         cv:poly({ hx - 8 - s, hy - 4, hx + 8 + s, hy - 4, hx + 4, hy - 9 - s, hx - 4, hy - 9 - s }, 0.9)
@@ -735,7 +845,7 @@ local SPRITE_DRAW = {
     rat = function(cv, f) C.rat(cv, f) end,
     dog = C.dog, bison = C.bison, gator = C.gator, iguana = C.iguana, snake = C.snake,
     gar = C.gar, flamingo = C.flamingo, pelican = C.pelican, swan = C.swan,
-    crawler = C.crawler, drone = C.drone, robot = C.robot, engine = C.engine,
+    crawler = C.crawler, drone = C.drone, robot = C.robot, mecha = C.mecha, steamboat = C.steamboat,
     chicken = function(cv, f)
         C.chicken(scaled(cv, 0.7, -6, 13), (f + 2) % 4)
         C.chicken(scaled(cv, 1.2, 2, -9), f)
